@@ -1,0 +1,625 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// 1. Roles
+model Role {
+  id          String       @id @default(cuid())
+  name        String       @unique // SUPER_ADMIN, SHOP_MANAGER, BILLING_STAFF, INVENTORY_STAFF
+  displayName String
+  description String?
+  users       User[]
+  permissions Permission[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@map("roles")
+}
+
+// 2. Permissions
+model Permission {
+  id        String   @id @default(cuid())
+  roleId    String
+  role      Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  module    String   // dashboard, pos, products, inventory, purchases, customers, invoices, quotations, returns, expenses, staff, reports, settings
+  canView   Boolean  @default(false)
+  canCreate Boolean  @default(false)
+  canEdit   Boolean  @default(false)
+  canDelete Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([roleId, module])
+  @@map("permissions")
+}
+
+// 3. Users
+model User {
+  id             String          @id @default(cuid())
+  username       String          @unique
+  email          String?         @unique
+  fullName       String
+  phone          String?
+  passwordHash   String
+  roleId         String
+  role           Role            @relation(fields: [roleId], references: [id])
+  isActive       Boolean         @default(true)
+  resetToken     String?
+  resetExpires   DateTime?
+  lastLoginAt    DateTime?
+  staff          Staff?
+  sessions       Session[]
+  sales          Sale[]
+  purchases      Purchase[]
+  expenses       Expense[]
+  stockMovements StockMovement[]
+  returns        ReturnRecord[]
+  quotations     Quotation[]
+  cashRegisters  CashRegister[]
+  auditLogs      AuditLog[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@index([roleId])
+  @@map("users")
+}
+
+// 4. Sessions (Login History & Active Session Management)
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  ipAddress String?
+  userAgent String?
+  isActive  Boolean  @default(true)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+// 5. Staff
+model Staff {
+  id           String       @id @default(cuid())
+  staffCode    String       @unique
+  userId       String?      @unique
+  user         User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  name         String
+  phone        String
+  email        String?
+  address      String?
+  designation  String
+  salary       Float        @default(0)
+  joiningDate  DateTime     @default(now())
+  isActive     Boolean      @default(true)
+  attendances  Attendance[]
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@map("staff")
+}
+
+// 6. Attendance
+model Attendance {
+  id        String    @id @default(cuid())
+  staffId   String
+  staff     Staff     @relation(fields: [staffId], references: [id], onDelete: Cascade)
+  date      String    // YYYY-MM-DD
+  status    String    @default("PRESENT") // PRESENT, ABSENT, HALF_DAY, LEAVE
+  checkIn   DateTime?
+  checkOut  DateTime?
+  notes     String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@unique([staffId, date])
+  @@index([date])
+  @@map("attendance")
+}
+
+// 7. Customers
+model Customer {
+  id                String           @id @default(cuid())
+  name              String
+  phone             String           @unique
+  email             String?
+  address           String?
+  birthday          String?
+  anniversary       String?
+  customerType      String           @default("REGULAR") // REGULAR, VIP, BRIDAL, WHOLESALE
+  loyaltyPoints     Int              @default(0)
+  totalPurchases    Float            @default(0)
+  outstandingAmount Float            @default(0)
+  advanceBalance    Float            @default(0)
+  notes             String?
+  sales             Sale[]
+  quotations        Quotation[]
+  ledgerEntries     CustomerLedger[]
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([name])
+  @@map("customers")
+}
+
+// 8. Suppliers
+model Supplier {
+  id             String           @id @default(cuid())
+  name           String
+  contactPerson  String?
+  phone          String
+  email          String?
+  address        String?
+  gstin          String?
+  pendingBalance Float            @default(0)
+  notes          String?
+  products       Product[]
+  purchases      Purchase[]
+  ledgerEntries  SupplierLedger[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([name])
+  @@map("suppliers")
+}
+
+// 9. Categories
+model Category {
+  id          String    @id @default(cuid())
+  name        String    @unique
+  slug        String    @unique
+  description String?
+  sortOrder   Int       @default(0)
+  products    Product[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@map("categories")
+}
+
+// 10. Products
+model Product {
+  id             String           @id @default(cuid())
+  name           String
+  code           String           @unique
+  barcode        String           @unique
+  imageUrl       String?
+  categoryId     String
+  category       Category         @relation(fields: [categoryId], references: [id])
+  brand          String?
+  designName     String?
+  color          String?
+  size           String?          // e.g. 2.2, 2.4, 2.6, 2.8, Free Size
+  material       String?          // Glass, Brass, Alloy, Gold Plated, Stone, Lac
+  unit           String           @default("Set") // Set, Pair, Piece, Dozen, Box
+  purchasePrice  Float            @default(0)
+  sellingPrice   Float            @default(0)
+  mrp            Float            @default(0)
+  discount       Float            @default(0) // default percentage discount
+  gstPercent     Float            @default(3) // configurable per product (e.g. 3%, 5%, 12%, 18%)
+  hsnCode        String?          @default("7117")
+  openingStock   Int              @default(0)
+  currentStock   Int              @default(0)
+  minStockAlert  Int              @default(5)
+  supplierId     String?
+  supplier       Supplier?        @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  rackNumber     String?
+  description    String?
+  isActive       Boolean          @default(true)
+  variants       ProductVariant[]
+  barcodeRecords Barcode[]
+  saleItems      SaleItem[]
+  purchaseItems  PurchaseItem[]
+  quotationItems QuotationItem[]
+  stockMovements StockMovement[]
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@index([categoryId])
+  @@index([supplierId])
+  @@index([name])
+  @@map("products")
+}
+
+// 11. Product Variants (Colour & Size variations)
+model ProductVariant {
+  id            String   @id @default(cuid())
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  color         String?
+  size          String?
+  sku           String   @unique
+  barcode       String?  @unique
+  purchasePrice Float?
+  sellingPrice  Float?
+  stock         Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([productId])
+  @@map("product_variants")
+}
+
+// 12. Barcodes
+model Barcode {
+  id           String   @id @default(cuid())
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  code         String   @unique
+  format       String   @default("CODE128")
+  printedCount Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  @@index([productId])
+  @@map("barcodes")
+}
+
+// 13. Purchases
+model Purchase {
+  id              String         @id @default(cuid())
+  purchaseNumber  String         @unique
+  supplierInvoice String?
+  supplierId      String
+  supplier        Supplier       @relation(fields: [supplierId], references: [id])
+  purchaseDate    DateTime       @default(now())
+  subtotal        Float          @default(0)
+  gstAmount       Float          @default(0)
+  discount        Float          @default(0)
+  totalAmount     Float          @default(0)
+  paidAmount      Float          @default(0)
+  pendingAmount   Float          @default(0)
+  paymentStatus   String         @default("PAID") // PAID, PARTIAL, PENDING
+  paymentMethod   String         @default("CASH")
+  notes           String?
+  userId          String?
+  user            User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items           PurchaseItem[]
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([supplierId])
+  @@index([purchaseDate])
+  @@map("purchases")
+}
+
+// 14. Purchase Items
+model PurchaseItem {
+  id            String   @id @default(cuid())
+  purchaseId    String
+  purchase      Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id])
+  quantity      Int
+  purchasePrice Float
+  gstPercent    Float    @default(3)
+  gstAmount     Float    @default(0)
+  total         Float
+  createdAt     DateTime @default(now())
+
+  @@index([purchaseId])
+  @@index([productId])
+  @@map("purchase_items")
+}
+
+// 15. Sales (Invoices)
+model Sale {
+  id            String         @id @default(cuid())
+  invoiceNumber String         @unique
+  customerId    String?
+  customer      Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName  String         @default("Walk-in Customer")
+  customerPhone String?
+  userId        String?
+  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  saleDate      DateTime       @default(now())
+  subtotal      Float          @default(0)
+  itemDiscount  Float          @default(0)
+  billDiscount  Float          @default(0)
+  gstType       String         @default("CGST_SGST") // CGST_SGST, IGST, NONE
+  cgstAmount    Float          @default(0)
+  sgstAmount    Float          @default(0)
+  igstAmount    Float          @default(0)
+  totalGst      Float          @default(0)
+  roundOff      Float          @default(0)
+  grandTotal    Float          @default(0)
+  paidAmount    Float          @default(0)
+  balanceDue    Float          @default(0)
+  paymentStatus String         @default("PAID") // PAID, PARTIAL, DUE, CANCELLED
+  paymentMethod String         @default("CASH") // CASH, UPI, CARD, BANK_TRANSFER, SPLIT, CREDIT
+  notes         String?
+  isCancelled   Boolean        @default(false)
+  cancelReason  String?
+  items         SaleItem[]
+  payments      Payment[]
+  returns       ReturnRecord[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  @@index([saleDate])
+  @@index([customerId])
+  @@index([paymentStatus])
+  @@map("sales")
+}
+
+// 16. Sale Items
+model SaleItem {
+  id          String   @id @default(cuid())
+  saleId      String
+  sale        Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId   String?
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  productName String
+  productCode String
+  hsnCode     String?
+  unit        String   @default("Set")
+  quantity    Int
+  unitPrice   Float
+  costPrice   Float    @default(0)
+  discount    Float    @default(0) // amount discounted on this line
+  gstPercent  Float    @default(3)
+  gstAmount   Float    @default(0)
+  total       Float
+  createdAt   DateTime @default(now())
+
+  @@index([saleId])
+  @@index([productId])
+  @@map("sale_items")
+}
+
+// 17. Payments
+model Payment {
+  id            String   @id @default(cuid())
+  saleId        String?
+  sale          Sale?    @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  amount        Float
+  method        String   // CASH, UPI, CARD, BANK_TRANSFER, ADVANCE
+  referenceNo   String?
+  paymentDate   DateTime @default(now())
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  @@index([saleId])
+  @@index([paymentDate])
+  @@map("payments")
+}
+
+// 18. Expenses
+model Expense {
+  id          String   @id @default(cuid())
+  category    String   // Shop Rent, Electricity, Staff Salary, Transport, Packaging, Maintenance, Marketing, Other Expenses
+  amount      Float
+  expenseDate DateTime @default(now())
+  paymentMode String   @default("CASH")
+  description String?
+  receiptUrl  String?
+  userId      String?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([expenseDate])
+  @@index([category])
+  @@map("expenses")
+}
+
+// 19. Stock Movements
+model StockMovement {
+  id            String   @id @default(cuid())
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  type          String   // OPENING, PURCHASE, SALE, SALE_RETURN, PURCHASE_RETURN, DAMAGED, LOST, ADJUSTMENT, TRANSFER, AUDIT, SALE_CANCEL
+  quantity      Int      // positive for stock in, negative for stock out
+  previousStock Int
+  newStock      Int
+  referenceId   String?
+  reason        String?
+  userId        String?
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt     DateTime @default(now())
+
+  @@index([productId])
+  @@index([createdAt])
+  @@index([type])
+  @@map("stock_movements")
+}
+
+// 20. Returns (Sales Return & Exchange)
+model ReturnRecord {
+  id               String   @id @default(cuid())
+  returnNumber     String   @unique
+  saleId           String
+  sale             Sale     @relation(fields: [saleId], references: [id])
+  returnDate       DateTime @default(now())
+  returnedItems    String   // JSON array of {productId, productName, quantity, unitPrice, total}
+  exchangeItems    String?  // JSON array of exchanged items if any
+  reason           String
+  refundAmount     Float    @default(0)
+  exchangeDiff     Float    @default(0) // additional amount collected on exchange
+  refundMethod     String   @default("CASH") // CASH, UPI, STORE_CREDIT, EXCHANGE
+  status           String   @default("COMPLETED")
+  userId           String?
+  user             User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt        DateTime @default(now())
+
+  @@index([saleId])
+  @@index([returnDate])
+  @@map("returns")
+}
+
+// 21. Quotations
+model Quotation {
+  id                String          @id @default(cuid())
+  quotationNumber   String          @unique
+  customerId        String?
+  customer          Customer?       @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  customerName      String          @default("Walk-in Customer")
+  customerPhone     String?
+  quotationDate     DateTime        @default(now())
+  validUntil        DateTime?
+  subtotal          Float           @default(0)
+  discount          Float           @default(0)
+  gstType           String          @default("CGST_SGST")
+  totalGst          Float           @default(0)
+  grandTotal        Float           @default(0)
+  status            String          @default("DRAFT") // DRAFT, SENT, APPROVED, CONVERTED, EXPIRED
+  convertedSaleId   String?
+  notes             String?
+  userId            String?
+  user              User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items             QuotationItem[]
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([quotationDate])
+  @@map("quotations")
+}
+
+// 22. Quotation Items
+model QuotationItem {
+  id          String    @id @default(cuid())
+  quotationId String
+  quotation   Quotation @relation(fields: [quotationId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id])
+  productName String
+  productCode String
+  unit        String    @default("Set")
+  quantity    Int
+  unitPrice   Float
+  discount    Float     @default(0)
+  gstPercent  Float     @default(3)
+  gstAmount   Float     @default(0)
+  total       Float
+  createdAt   DateTime  @default(now())
+
+  @@index([quotationId])
+  @@map("quotation_items")
+}
+
+// 23. Customer Ledger
+model CustomerLedger {
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  type        String   // SALE, PAYMENT, ADVANCE, RETURN, ADJUSTMENT
+  amount      Float
+  balance     Float
+  referenceNo String?
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  @@index([customerId])
+  @@map("customer_ledger")
+}
+
+// 24. Supplier Ledger
+model SupplierLedger {
+  id          String   @id @default(cuid())
+  supplierId  String
+  supplier    Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  type        String   // PURCHASE, PAYMENT, RETURN, ADJUSTMENT
+  amount      Float
+  balance     Float
+  referenceNo String?
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  @@index([supplierId])
+  @@map("supplier_ledger")
+}
+
+// 25. Cash Registers (Daily Closing & Shift Cash)
+model CashRegister {
+  id              String    @id @default(cuid())
+  date            String    // YYYY-MM-DD
+  openingCash     Float     @default(0)
+  cashSales       Float     @default(0)
+  upiSales        Float     @default(0)
+  cardSales       Float     @default(0)
+  cashExpenses    Float     @default(0)
+  cashRefunds     Float     @default(0)
+  closingCash     Float?
+  expectedCash    Float     @default(0)
+  discrepancy     Float     @default(0)
+  status          String    @default("OPEN") // OPEN, CLOSED
+  openedById      String?
+  openedBy        User?     @relation(fields: [openedById], references: [id], onDelete: SetNull)
+  closedAt        DateTime?
+  notes           String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([date])
+  @@map("cash_registers")
+}
+
+// 26. Settings
+model Setting {
+  id                  String   @id @default("default")
+  shopName            String   @default("BHAVANI BANGLES")
+  shopTagline         String   @default("Exquisite Bangles & Bridal Jewellery")
+  shopLogoUrl         String?
+  address             String   @default("142, Sarafa Bazaar, Heritage Jewellery Lane, Jaipur, Rajasthan - 302003")
+  phone               String   @default("+91 98290 45678")
+  email               String   @default("contact@bhavanibangles.in")
+  gstin               String   @default("08AABCB1234F1Z5")
+  invoicePrefix       String   @default("BB")
+  nextInvoiceNumber   Int      @default(1001)
+  quotationPrefix     String   @default("QT")
+  nextQuotationNumber Int      @default(501)
+  defaultGstPercent   Float    @default(3)
+  defaultHsnCode      String   @default("7117")
+  currency            String   @default("INR")
+  currencySymbol      String   @default("₹")
+  dateFormat          String   @default("DD/MM/YYYY")
+  defaultPrintFormat  String   @default("A4") // A4, THERMAL_80, THERMAL_58
+  allowNegativeStock  Boolean  @default(false)
+  enableLoyaltyPoints Boolean  @default(true)
+  loyaltyPointRate    Float    @default(100) // 1 point per ₹100
+  invoiceTerms        String   @default("1. Goods once sold will be exchanged within 7 days with original bill & intact tag.\n2. No cash refund on bridal & customized bangle sets.\n3. Subject to local jurisdiction.")
+  thankYouMessage     String   @default("Thank you for shopping at BHAVANI BANGLES! Visit again.")
+  upiId               String?  @default("bhavanibangles@upi")
+  updatedAt           DateTime @updatedAt
+
+  @@map("settings")
+}
+
+// 27. Audit Logs
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  username   String?
+  action     String   // LOGIN, LOGOUT, SALE_CREATE, SALE_CANCEL, PRODUCT_CREATE, STOCK_ADJUST, PURCHASE_CREATE, SETTINGS_UPDATE, etc.
+  module     String
+  entityId   String?
+  details    String?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([module])
+  @@map("audit_logs")
+}
+
+// 28. Notifications
+model Notification {
+  id        String   @id @default(cuid())
+  type      String   // LOW_STOCK, OUT_OF_STOCK, PAYMENT_DUE, SYSTEM
+  title     String
+  message   String
+  entityId  String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([isRead])
+  @@index([createdAt])
+  @@map("notifications")
+}
