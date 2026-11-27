@@ -504,7 +504,7 @@ export default function ReportsPage() {
             <BarChart3 className="w-4.5 h-4.5 text-rosegold-600" />
             <div>
               <h3 className="font-serif text-lg font-bold text-espresso-900">
-                {REPORT_TABS.find((t) => t.id === view)?.label} — Earnings &amp; Profit Chart
+                {REPORT_TABS.find((tab) => tab.id === view)?.label} — Earnings &amp; Profit Chart
               </h3>
               <p className="text-xs text-espresso-400">
                 Visual comparison of total sales revenue vs net profit earned

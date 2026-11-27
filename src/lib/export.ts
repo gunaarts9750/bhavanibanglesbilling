@@ -4,8 +4,8 @@ import * as XLSX from "xlsx";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 
-export function exportToExcel(rows: Record<string, unknown>[], fileName: string, sheetName = "Sheet1") {
-  const worksheet = XLSX.utils.json_to_sheet(rows);
+export function exportToExcel(rows: object[], fileName: string, sheetName = "Sheet1") {
+  const worksheet = XLSX.utils.json_to_sheet(rows as Record<string, unknown>[]);
   const workbook = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook, worksheet, sheetName);
   XLSX.writeFile(workbook, `${fileName}.xlsx`);
@@ -94,6 +94,10 @@ export interface ShopSettingData {
   phone: string;
   email?: string | null;
   gstin?: string | null;
+  invoicePrefix?: string | null;
+  nextInvoiceNumber?: number;
+  defaultPrintFormat?: string | null;
+  defaultProfitMargin?: number;
   invoiceTerms?: string | null;
   thankYouMessage?: string | null;
 }

@@ -29,11 +29,18 @@ export interface TodayBillRecord {
 }
 
 export interface LocalShopSettings extends ShopSettingData {
-  email?: string;
+  shopName: string;
+  shopTagline: string;
+  address: string;
+  phone: string;
+  email: string;
+  gstin: string;
   invoicePrefix: string;
   nextInvoiceNumber: number;
-  defaultPrintFormat?: string;
+  defaultPrintFormat: string;
   defaultProfitMargin: number;
+  invoiceTerms: string;
+  thankYouMessage: string;
 }
 
 const SETTINGS_KEY = "bb_shop_settings_v2";
@@ -76,13 +83,24 @@ export function getLocalShopSettings(): LocalShopSettings {
 }
 
 export function saveLocalShopSettings(patch: Partial<LocalShopSettings>): LocalShopSettings {
+  const prev = getLocalShopSettings();
+  const raw = { ...prev, ...patch };
   const merged: LocalShopSettings = {
-    ...getLocalShopSettings(),
-    ...patch,
+    shopName: raw.shopName || "BHAVANI BANGLES",
+    shopTagline: raw.shopTagline ?? "",
+    address: raw.address ?? "",
+    phone: raw.phone ?? "",
+    email: raw.email ?? "",
+    gstin: raw.gstin ?? "",
+    invoicePrefix: raw.invoicePrefix || "BB",
+    nextInvoiceNumber: Number(raw.nextInvoiceNumber || 1),
+    defaultPrintFormat: raw.defaultPrintFormat || "THERMAL_80",
     defaultProfitMargin:
       patch.defaultProfitMargin !== undefined
         ? Math.min(100, Math.max(0, Number(patch.defaultProfitMargin)))
-        : getLocalShopSettings().defaultProfitMargin,
+        : prev.defaultProfitMargin,
+    invoiceTerms: raw.invoiceTerms ?? "",
+    thankYouMessage: raw.thankYouMessage ?? "Thank you for shopping at BHAVANI BANGLES! Visit again.",
   };
   if (typeof window !== "undefined") {
     try {

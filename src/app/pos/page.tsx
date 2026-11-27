@@ -403,7 +403,9 @@ export default function PosBillingPage() {
 
     try {
       const currentLocalSettings = getLocalShopSettings();
-      const allocatedInvNo = allocateNextInvoiceNumber(currentLocalSettings.invoicePrefix || shop.invoicePrefix);
+      const allocatedInvNo = allocateNextInvoiceNumber(
+        currentLocalSettings.invoicePrefix || shop.invoicePrefix || "BB"
+      );
       const marginPercent = currentLocalSettings.defaultProfitMargin ?? 30;
 
       const payload: Record<string, unknown> = {
