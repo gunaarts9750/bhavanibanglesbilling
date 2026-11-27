@@ -583,6 +583,7 @@ model Setting {
   allowNegativeStock  Boolean  @default(false)
   enableLoyaltyPoints Boolean  @default(true)
   loyaltyPointRate    Float    @default(100) // 1 point per ₹100
+  defaultProfitMargin Float    @default(30)  // Default profit % for direct-entry bills without product cost
   invoiceTerms        String   @default("1. Goods once sold will be exchanged within 7 days with original bill & intact tag.\n2. No cash refund on bridal & customized bangle sets.\n3. Subject to local jurisdiction.")
   thankYouMessage     String   @default("Thank you for shopping at BHAVANI BANGLES! Visit again.")
   upiId               String?  @default("bhavanibangles@upi")
@@ -622,4 +623,27 @@ model Notification {
   @@index([isRead])
   @@index([createdAt])
   @@map("notifications")
+}
+
+// 29. Daily Sales & Profit Summary (1 compact row per date — no individual bills stored)
+model DailySummary {
+  id            String   @id @default(cuid())
+  date          String   @unique // YYYY-MM-DD in Asia/Kolkata (IST)
+  billCount     Int      @default(0)
+  itemsSold     Int      @default(0)
+  grossSales    Float    @default(0)
+  netSales      Float    @default(0)
+  totalDiscount Float    @default(0)
+  totalGst      Float    @default(0)
+  totalCost     Float    @default(0)
+  totalProfit   Float    @default(0)
+  cashSales     Float    @default(0)
+  upiSales      Float    @default(0)
+  cardSales     Float    @default(0)
+  bankSales     Float    @default(0)
+  creditSales   Float    @default(0)
+  updatedAt     DateTime @updatedAt
+
+  @@index([date])
+  @@map("daily_summaries")
 }

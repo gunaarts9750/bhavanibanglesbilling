@@ -35,10 +35,15 @@ import {
   loadPosCache,
   getOfflineQueue,
   enqueueOfflineBill,
-  generateOfflineInvoiceNumber,
   syncOfflineQueue,
   OfflineQueuedBill,
 } from "@/lib/offline";
+import {
+  getLocalShopSettings,
+  saveLocalShopSettings,
+  allocateNextInvoiceNumber,
+  recordBillLocally,
+} from "@/lib/localStore";
 
 interface Product {
   id: string;
@@ -194,24 +199,18 @@ export default function PosBillingPage() {
       loadPosData();
     }
 
-    const cachedShop = sessionStorage.getItem("bb_pos_shop_v1");
-    if (cachedShop) {
-      try {
-        setShop(JSON.parse(cachedShop));
-      } catch {
-        // fallback below
-      }
-    } else {
-      fetch("/api/settings")
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (d?.settings) {
-            setShop(d.settings);
-            sessionStorage.setItem("bb_pos_shop_v1", JSON.stringify(d.settings));
-          }
-        })
-        .catch(() => {});
-    }
+    const localCfg = getLocalShopSettings();
+    setShop(localCfg);
+
+    fetch("/api/settings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.settings && !d.dbFree) {
+          const synced = saveLocalShopSettings(d.settings);
+          setShop(synced);
+        }
+      })
+      .catch(() => {});
 
     const cachedPrinter = sessionStorage.getItem("bb_pos_printer_v1");
     if (cachedPrinter !== null) {
@@ -403,7 +402,13 @@ export default function PosBillingPage() {
     const billTotals = computeTotals(billItems, billDiscount, gstType, enableRoundOff);
 
     try {
+      const currentLocalSettings = getLocalShopSettings();
+      const allocatedInvNo = allocateNextInvoiceNumber(currentLocalSettings.invoicePrefix || shop.invoicePrefix);
+      const marginPercent = currentLocalSettings.defaultProfitMargin ?? 30;
+
       const payload: Record<string, unknown> = {
+        clientInvoiceNumber: allocatedInvNo,
+        defaultProfitMargin: marginPercent,
         customerId: null,
         customerName: "Walk-in Customer",
         customerPhone: "",
@@ -433,7 +438,6 @@ export default function PosBillingPage() {
       }
 
       const saveLocallyAndPrint = () => {
-        const offlineInvNo = generateOfflineInvoiceNumber();
         const paidAmt =
           paymentMethod === "SPLIT"
             ? splitPayments.reduce((s, p) => s + Number(p.amount || 0), 0)
@@ -441,7 +445,7 @@ export default function PosBillingPage() {
         const balDue = Math.max(0, Number((billTotals.grandTotal - paidAmt).toFixed(2)));
 
         const previewInvoice: PrintableInvoiceData = {
-          invoiceNumber: offlineInvNo,
+          invoiceNumber: allocatedInvNo,
           saleDate: new Date().toISOString(),
           customerName: "Walk-in Customer",
           customerPhone: null,
@@ -478,14 +482,22 @@ export default function PosBillingPage() {
           }),
         };
 
-        const updatedQueue = enqueueOfflineBill({
-          offlineId: offlineInvNo,
-          createdAt: new Date().toISOString(),
-          payload,
-          previewInvoice,
+        recordBillLocally(previewInvoice, {
+          payments: paymentMethod === "SPLIT" ? splitPayments.filter((p) => p.amount > 0) : undefined,
+          defaultMarginPercent: marginPercent,
         });
-        setOfflineQueue(updatedQueue);
-        setStatusMsg(`Bill ${offlineInvNo} saved offline • ${formatCurrency(billTotals.grandTotal)}`);
+
+        if (offlineMode || (typeof navigator !== "undefined" && !navigator.onLine)) {
+          const updatedQueue = enqueueOfflineBill({
+            offlineId: allocatedInvNo,
+            createdAt: new Date().toISOString(),
+            payload,
+            previewInvoice,
+          });
+          setOfflineQueue(updatedQueue);
+        }
+
+        setStatusMsg(`Bill ${allocatedInvNo} generated • ${formatCurrency(billTotals.grandTotal)}`);
         setCart([]);
         setBillDiscount(0);
         setPaidAmountInput("");
@@ -509,13 +521,19 @@ export default function PosBillingPage() {
           return;
         }
 
+        recordBillLocally(data.sale, {
+          costTotal: data.costTotal,
+          profitTotal: data.profitTotal,
+          payments: paymentMethod === "SPLIT" ? splitPayments.filter((p) => p.amount > 0) : undefined,
+          defaultMarginPercent: marginPercent,
+        });
+
         setStatusMsg(`Bill ${data.sale.invoiceNumber} generated • ${formatCurrency(data.sale.grandTotal)}`);
         setCart([]);
         setBillDiscount(0);
         setPaidAmountInput("");
         triggerDirectPrint(data.sale);
       } catch {
-        setOfflineMode(true);
         saveLocallyAndPrint();
       }
     } finally {

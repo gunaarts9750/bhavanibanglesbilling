@@ -16,6 +16,7 @@ import {
   isThermalPreset,
   triggerConfiguredPrint,
 } from "@/lib/printer";
+import { getLocalShopSettings, saveLocalShopSettings } from "@/lib/localStore";
 
 interface SettingsData {
   shopName: string;
@@ -27,6 +28,7 @@ interface SettingsData {
   invoicePrefix: string;
   nextInvoiceNumber: number;
   defaultPrintFormat?: string;
+  defaultProfitMargin: number;
   thankYouMessage: string;
   invoiceTerms: string;
 }
@@ -47,6 +49,7 @@ export default function SettingsPage() {
     invoicePrefix: "BB",
     nextInvoiceNumber: 1,
     defaultPrintFormat: "THERMAL_80",
+    defaultProfitMargin: 30,
     thankYouMessage: "Thank you for shopping at BHAVANI BANGLES!",
     invoiceTerms: "",
   });
@@ -57,11 +60,15 @@ export default function SettingsPage() {
   useEffect(() => {
     setTheme(getSavedTheme());
     setPrinterConfig(getSavedPrinterConfig());
+    const localCfg = getLocalShopSettings();
+    setSettings((prev) => ({ ...prev, ...localCfg }));
+
     fetch("/api/settings")
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d?.settings) {
-          setSettings((prev) => ({ ...prev, ...d.settings }));
+        if (d?.settings && !d.dbFree) {
+          const synced = saveLocalShopSettings(d.settings);
+          setSettings((prev) => ({ ...prev, ...synced }));
           setPrinterConfig(getSavedPrinterConfig(d.settings.defaultPrintFormat));
         }
       })
@@ -128,18 +135,19 @@ export default function SettingsPage() {
     setSaving(true);
     setMsg("");
     try {
+      saveLocalShopSettings(settings);
       const res = await fetch("/api/settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(settings),
-      });
-      if (res.ok) {
+      }).catch(() => null);
+      if (res?.ok) {
         const d = await res.json();
-        if (d?.settings) {
-          sessionStorage.setItem("bb_pos_shop_v1", JSON.stringify(d.settings));
+        if (d?.settings && !d.dbFree) {
+          saveLocalShopSettings(d.settings);
         }
       }
-      setMsg(res.ok ? "Bill details saved! New bills will use these updated details." : "Failed to save settings.");
+      setMsg("Bill & profit settings saved! New bills will use these updated details.");
     } finally {
       setSaving(false);
     }
@@ -501,6 +509,25 @@ export default function SettingsPage() {
                   onChange={(e) => setSettings({ ...settings, invoicePrefix: e.target.value })}
                   className="bb-input"
                   placeholder="e.g. BB"
+                />
+              </div>
+
+              <div>
+                <label className="bb-label">Default Profit Margin (%)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={settings.defaultProfitMargin ?? 30}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      defaultProfitMargin: Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                    })
+                  }
+                  className="bb-input"
+                  placeholder="e.g. 30"
                 />
               </div>
 
