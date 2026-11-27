@@ -20,6 +20,7 @@ export interface AuthUser {
 interface AuthContextValue {
   user: AuthUser | null;
   loading: boolean;
+  setDirectUser: (u: AuthUser | null) => void;
   refreshUser: () => Promise<void>;
   logout: () => Promise<void>;
   can: (module: string, action?: "canView" | "canCreate" | "canEdit" | "canDelete") => boolean;
@@ -28,6 +29,7 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue>({
   user: null,
   loading: true,
+  setDirectUser: () => {},
   refreshUser: async () => {},
   logout: async () => {},
   can: () => false,
@@ -42,17 +44,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pathnameRef = React.useRef(pathname);
   pathnameRef.current = pathname;
 
+  const setDirectUser = useCallback((u: AuthUser | null) => {
+    setUser(u);
+    setLoading(false);
+  }, []);
+
   const refreshUser = useCallback(async () => {
     try {
       const res = await fetch("/api/auth/me", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
-        setUser(data.user);
-      } else {
-        setUser(null);
-        if (pathnameRef.current !== "/login") {
-          router.replace("/login");
+        if (data?.user) {
+          setUser(data.user);
+          return;
         }
+      }
+      setUser(null);
+      if (pathnameRef.current !== "/login") {
+        router.replace("/login");
       }
     } catch {
       setUser(null);
@@ -65,8 +74,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshUser();
   }, [refreshUser]);
 
+  // Prevent blank screen if user is unauthenticated on any protected route
+  useEffect(() => {
+    if (!loading && !user && pathname !== "/login") {
+      router.replace("/login");
+    }
+  }, [loading, user, pathname, router]);
+
   const logout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     setUser(null);
     router.replace("/login");
   };
@@ -78,7 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, refreshUser, logout, can }}>
+    <AuthContext.Provider value={{ user, loading, setDirectUser, refreshUser, logout, can }}>
       {children}
     </AuthContext.Provider>
   );

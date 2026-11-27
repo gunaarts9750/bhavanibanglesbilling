@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma, hasDatabaseUrl } from "@/lib/prisma";
-import { signSessionToken, setSessionCookie } from "@/lib/auth";
+import { signSessionToken, setSessionCookie, FULL_PERMISSIONS } from "@/lib/auth";
 import { ensureDefaultAdminSeeded } from "@/lib/bootstrap";
 import { z } from "zod";
 
@@ -72,10 +72,17 @@ async function issueStatelessLogin(
     roleDisplayName: acct.roleDisplayName,
   });
 
-  const isHttps =
-    req.headers.get("x-forwarded-proto") === "https" ||
-    req.nextUrl.protocol === "https:";
+  const protoHeader = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const isHttps = protoHeader ? protoHeader === "https" : req.nextUrl.protocol === "https:";
   await setSessionCookie(jwt, isHttps);
+
+  const isBillingOnly = acct.roleName === "BILLING_STAFF";
+  const permissions = isBillingOnly
+    ? {
+        pos: { canView: true, canCreate: true, canEdit: false, canDelete: false },
+        reports: { canView: true, canCreate: false, canEdit: false, canDelete: false },
+      }
+    : FULL_PERMISSIONS;
 
   return NextResponse.json({
     user: {
@@ -83,8 +90,10 @@ async function issueStatelessLogin(
       username: acct.username,
       fullName: acct.fullName,
       email: acct.email,
+      roleId: acct.roleName,
       roleName: acct.roleName,
       roleDisplayName: acct.roleDisplayName,
+      permissions,
     },
   });
 }

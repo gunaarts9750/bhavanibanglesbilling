@@ -7,7 +7,7 @@ import { useAuth } from "@/components/AuthContext";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { refreshUser } = useAuth();
+  const { setDirectUser, refreshUser } = useAuth();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPass, setShowPass] = useState(false);
@@ -37,7 +37,11 @@ export default function LoginPage() {
         setError(data.error || "Login failed");
         return;
       }
-      await refreshUser();
+      if (data?.user?.permissions) {
+        setDirectUser(data.user);
+      } else {
+        await refreshUser();
+      }
       router.replace("/pos");
     } catch {
       setError("Network error. Please try again.");
